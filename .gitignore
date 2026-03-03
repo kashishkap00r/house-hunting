@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 
 house_hunting.egg-info/
+state/fb_storage_state.json
