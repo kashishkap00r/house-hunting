@@ -60,6 +60,7 @@ def main() -> int:
                 "scraped_total": summary.scraped_total,
                 "filtered_total": summary.filtered_total,
                 "sent_total": summary.sent_total,
+                "reject_counts": summary.reject_counts or {},
                 "warnings": summary.warnings or [],
             },
             indent=2,

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from house_hunting.config import Settings, decode_session_state_to_file
-from house_hunting.filters import apply_filters
+from house_hunting.filters import evaluate_listing
 from house_hunting.models import GroupSource, utcnow
 from house_hunting.scraper.facebook import FacebookScraper
 from house_hunting.storage import Storage
@@ -18,6 +18,7 @@ class RunSummary:
     scraped_total: int = 0
     filtered_total: int = 0
     sent_total: int = 0
+    reject_counts: dict[str, int] | None = None
     warnings: list[str] | None = None
 
 
@@ -82,13 +83,16 @@ def run_scrape_and_alert(settings: Settings) -> RunSummary:
         warnings.extend(group_output.warnings)
 
     filtered = []
+    reject_counts: dict[str, int] = {}
     for listing in scraped:
-        kept = apply_filters(
+        kept, reason = evaluate_listing(
             listing,
             max_budget_inr=settings.max_budget_inr,
             target_localities=settings.target_localities,
         )
         if kept is None:
+            if reason:
+                reject_counts[reason] = reject_counts.get(reason, 0) + 1
             continue
         filtered.append(kept)
         storage.upsert_listing(kept)
@@ -123,5 +127,6 @@ def run_scrape_and_alert(settings: Settings) -> RunSummary:
         scraped_total=len(scraped),
         filtered_total=len(filtered),
         sent_total=len(unsent),
+        reject_counts=reject_counts,
         warnings=warnings,
     )

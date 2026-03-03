@@ -106,28 +106,47 @@ def matches_target_localities(text: str, localities: tuple[str, ...]) -> bool:
 
 
 def apply_filters(record: ListingRecord, *, max_budget_inr: int, target_localities: tuple[str, ...]) -> ListingRecord | None:
+    kept, _ = evaluate_listing(
+        record,
+        max_budget_inr=max_budget_inr,
+        target_localities=target_localities,
+    )
+    return kept
+
+
+def evaluate_listing(
+    record: ListingRecord,
+    *,
+    max_budget_inr: int,
+    target_localities: tuple[str, ...],
+) -> tuple[ListingRecord | None, str | None]:
     full_home = is_full_home_candidate(record.raw_text_exact)
     if not full_home:
-        return None
+        return None, "not_full_home"
 
     price = record.price_inr if record.price_inr is not None else parse_price_inr(record.raw_text_exact)
-    if price is None or price > max_budget_inr:
-        return None
+    if price is None:
+        return None, "price_missing"
+    if price > max_budget_inr:
+        return None, "price_too_high"
 
     locality = record.locality_raw or extract_locality_hint(record.raw_text_exact)
     combined_text = " ".join(filter(None, [record.raw_text_exact, locality]))
     if not matches_target_localities(combined_text, target_localities):
-        return None
+        return None, "outside_target_locality"
 
     commute_bucket = infer_commute_bucket(locality or record.raw_text_exact)
     if commute_bucket == "unlikely":
-        return None
+        return None, "commute_unlikely"
 
-    return replace(
-        record,
-        price_inr=price,
-        property_type_hint=infer_property_type(record.raw_text_exact),
-        locality_raw=locality,
-        is_full_home_candidate=True,
-        commute_bucket=commute_bucket,
+    return (
+        replace(
+            record,
+            price_inr=price,
+            property_type_hint=infer_property_type(record.raw_text_exact),
+            locality_raw=locality,
+            is_full_home_candidate=True,
+            commute_bucket=commute_bucket,
+        ),
+        None,
     )
