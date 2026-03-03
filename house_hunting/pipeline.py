@@ -19,6 +19,7 @@ class RunSummary:
     filtered_total: int = 0
     sent_total: int = 0
     reject_counts: dict[str, int] | None = None
+    scrape_stats: dict[str, int] | None = None
     warnings: list[str] | None = None
 
 
@@ -81,6 +82,11 @@ def run_scrape_and_alert(settings: Settings) -> RunSummary:
     warnings = list(market.warnings)
     if group_output:
         warnings.extend(group_output.warnings)
+    scrape_stats: dict[str, int] = {"enabled_groups_count": len(group_urls)}
+    if market.stats:
+        scrape_stats.update(market.stats)
+    if group_output and group_output.stats:
+        scrape_stats.update(group_output.stats)
 
     filtered = []
     reject_counts: dict[str, int] = {}
@@ -128,5 +134,6 @@ def run_scrape_and_alert(settings: Settings) -> RunSummary:
         filtered_total=len(filtered),
         sent_total=len(unsent),
         reject_counts=reject_counts,
+        scrape_stats=scrape_stats,
         warnings=warnings,
     )

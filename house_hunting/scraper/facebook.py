@@ -18,6 +18,7 @@ _RELATIVE_TIME_RE = re.compile(r"(\d+)\s*(m|min|minute|h|hr|hour|d|day)s?\s*ago"
 class ScrapeOutput:
     listings: list[ListingRecord]
     warnings: list[str]
+    stats: dict[str, int] | None = None
 
 
 class FacebookScraper:
@@ -38,6 +39,11 @@ class FacebookScraper:
         sync_playwright = self._import_playwright()
         listings: list[ListingRecord] = []
         warnings: list[str] = []
+        stats = {
+            "market_queries_total": 0,
+            "market_queries_logged_out": 0,
+            "market_cards_total": 0,
+        }
 
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=self.headless)
@@ -45,6 +51,7 @@ class FacebookScraper:
             page = context.new_page()
 
             for query in queries:
+                stats["market_queries_total"] += 1
                 url = (
                     f"https://www.facebook.com/marketplace/{city_slug}/propertyrentals"
                     f"?query={quote(query)}"
@@ -52,7 +59,12 @@ class FacebookScraper:
                 try:
                     page.goto(url, wait_until="domcontentloaded", timeout=60000)
                     page.wait_for_timeout(2500)
+                    if self._looks_logged_out(page):
+                        stats["market_queries_logged_out"] += 1
+                        warnings.append(f"marketplace query appears logged out '{query}'")
+                        continue
                     cards = self._collect_marketplace_cards(page)
+                    stats["market_cards_total"] += len(cards)
                     for card in cards:
                         listing = self._build_listing(
                             source_type="marketplace",
@@ -68,12 +80,17 @@ class FacebookScraper:
             context.close()
             browser.close()
 
-        return ScrapeOutput(listings=listings, warnings=warnings)
+        return ScrapeOutput(listings=listings, warnings=warnings, stats=stats)
 
     def scrape_groups(self, *, group_urls: list[str], run_id: str) -> ScrapeOutput:
         sync_playwright = self._import_playwright()
         listings: list[ListingRecord] = []
         warnings: list[str] = []
+        stats = {
+            "group_urls_total": len(group_urls),
+            "group_urls_logged_out": 0,
+            "group_post_links_total": 0,
+        }
 
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=self.headless)
@@ -84,7 +101,12 @@ class FacebookScraper:
                 try:
                     page.goto(group_url, wait_until="domcontentloaded", timeout=60000)
                     page.wait_for_timeout(2500)
+                    if self._looks_logged_out(page):
+                        stats["group_urls_logged_out"] += 1
+                        warnings.append(f"group page appears logged out '{group_url}'")
+                        continue
                     post_links = self._collect_group_post_links(page)
+                    stats["group_post_links_total"] += len(post_links)
                     for post_url in post_links:
                         text, posted_hint = self._extract_group_post_text(page, post_url)
                         if not text:
@@ -104,7 +126,7 @@ class FacebookScraper:
             context.close()
             browser.close()
 
-        return ScrapeOutput(listings=listings, warnings=warnings)
+        return ScrapeOutput(listings=listings, warnings=warnings, stats=stats)
 
     def discover_groups(self, *, queries: tuple[str, ...]) -> tuple[list[tuple[str, str, bool]], list[str]]:
         sync_playwright = self._import_playwright()
@@ -138,6 +160,19 @@ class FacebookScraper:
             for group_url, (query, requires_membership) in discovered.items()
         ]
         return sorted(items, key=lambda item: item[0]), warnings
+
+    @staticmethod
+    def _looks_logged_out(page) -> bool:
+        url = (page.url or "").lower()
+        if "/login" in url:
+            return True
+        if "checkpoint" in url:
+            return True
+        if page.query_selector("input[name='email']") is not None:
+            return True
+        if page.query_selector("input[name='pass']") is not None:
+            return True
+        return False
 
     @staticmethod
     def _collect_marketplace_cards(page) -> list[dict[str, str]]:
