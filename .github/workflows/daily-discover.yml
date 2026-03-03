@@ -1,0 +1,56 @@
+name: Daily Group Discovery
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          python -m playwright install --with-deps chromium
+
+      - name: Ensure state directory
+        run: mkdir -p state
+
+      - name: Discover groups
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FB_SESSION_STATE_B64: ${{ secrets.FB_SESSION_STATE_B64 }}
+          STATE_DB_PATH: "state/listings.db"
+          CRAWL_HEADLESS: "true"
+          SCRAPE_PRIVATE_GROUPS: "false"
+          GROUP_DISCOVERY_QUERIES: "bangalore house rent,hsr house rent,koramangala house rent,bangalore rentals"
+        run: |
+          python -m house_hunting.run --mode discover_groups
+
+      - name: Commit state changes
+        run: |
+          if git diff --quiet -- state/; then
+            echo "No state changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/
+          git commit -m "chore: refresh discovered facebook groups"
+          git push

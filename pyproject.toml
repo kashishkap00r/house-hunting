@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "house-hunting"
+version = "0.1.0"
+description = "Facebook rental listing scraper with Telegram alerts"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "playwright>=1.52.0",
+  "requests>=2.32.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.0",
+]
+
+[project.scripts]
+house-hunting = "house_hunting.run:main"
+
+[tool.setuptools.packages.find]
+include = ["house_hunting*"]
+exclude = ["state*"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
